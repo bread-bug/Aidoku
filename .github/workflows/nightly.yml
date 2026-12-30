@@ -19,16 +19,35 @@ jobs:
       - name: Get commit SHA
         id: commitinfo
         run: echo "sha_short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Start it once in the simulator
+        run: |
+          xcodebuild -scheme "Aidoku" -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build/sim -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build | tail -40
+          app=$(find build/sim/Build/Products -maxdepth 2 -name "Aidoku.app" | head -1)
+          device=$(xcrun simctl list devices available | grep -m1 "iPhone" | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          id=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl launch "$device" "$id"
+          sleep 12
+          xcrun simctl spawn "$device" launchctl list | grep "$id"
+          xcrun simctl io "$device" screenshot screen.png
+          plutil -p "$app/Aidoku.momd/VersionInfo.plist" | grep CurrentVersion
+      - name: Keep the picture
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen
+          path: screen.png
       - name: Build
         run: xcodebuild -scheme "Aidoku" -configuration Release archive -archivePath build/Aidoku.xcarchive -skipPackagePluginValidation CODE_SIGN_IDENTITY= CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
       - name: Package ipa
         run: |
           mkdir Payload
           cp -r build/Aidoku.xcarchive/Products/Applications/Aidoku.app Payload
-          zip -r Aidoku-iOS_nightly-${{ steps.commitinfo.outputs.sha_short }}.ipa Payload
+          zip -r Aidoku-schema-${{ steps.commitinfo.outputs.sha_short }}.ipa Payload
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Aidoku-iOS_nightly-${{ steps.commitinfo.outputs.sha_short }}.ipa
-          path: Aidoku-iOS_nightly-${{ steps.commitinfo.outputs.sha_short }}.ipa
+          name: Aidoku-schema-${{ steps.commitinfo.outputs.sha_short }}.ipa
+          path: Aidoku-schema-${{ steps.commitinfo.outputs.sha_short }}.ipa
           if-no-files-found: error

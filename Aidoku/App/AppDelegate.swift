@@ -11,7 +11,6 @@ import Nuke
 import SwiftUI
 import UserNotifications
 
-@main
 class AppDelegate: UIResponder, UIApplicationDelegate {
 #if CANONICAL_BUILD          // true only for App-Store scheme
     static let canonicalID = "app.aidoku.Aidoku"
