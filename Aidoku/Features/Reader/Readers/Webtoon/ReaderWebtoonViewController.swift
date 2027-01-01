@@ -33,6 +33,11 @@ class ReaderWebtoonViewController: ZoomableCollectionViewController {
     private let maxRetainedChapters = 3
     private var loadingPrevious = false
     private var loadingNext = false
+    // Indicates if `chapters` and `pages` have changed while the collection still shows the old sections.
+    // Until both agree, a section index says nothing about the chapter on screen.
+    private var sectionUpdates = 0
+    // Indicates if an infinite load check was skipped because of that
+    private var skippedInfiniteLoadCheck = false
 
     // The chapters currently shown in the reader view
     private var chapters: [AidokuRunner.Chapter] = []
@@ -367,8 +372,13 @@ extension ReaderWebtoonViewController {
 
         isScrolling = true
 
+        updateCurrentPosition()
+    }
+
+    /// Switch to the chapter on screen if it changed, and report the current page
+    private func updateCurrentPosition() {
         // ignore if page slider is being used
-        guard !isSliding && !isZooming else { return }
+        guard !isSliding && !isZooming && sectionUpdates == 0 else { return }
 
         guard
             let chapter = chapter,
@@ -639,8 +649,22 @@ extension ReaderWebtoonViewController {
         }
     }
 
+    private func endSectionUpdates() {
+        sectionUpdates -= 1
+        guard sectionUpdates == 0 else { return }
+        updateCurrentPosition()
+        if skippedInfiniteLoadCheck {
+            skippedInfiniteLoadCheck = false
+            checkInfiniteLoad()
+        }
+    }
+
     // check if at the top or bottom to append the next/prev chapter
     func checkInfiniteLoad() {
+        guard sectionUpdates == 0 else {
+            skippedInfiniteLoadCheck = true
+            return
+        }
         // prepend previous chapter
         if !loadingPrevious {
             let topPath = getCurrentPagePath(pos: .top)
@@ -716,6 +740,7 @@ extension ReaderWebtoonViewController {
                 index: -2
             ))
         }
+        sectionUpdates += 1
         chapters.insert(prevChapter, at: 0)
         pages.insert(chapterPages, at: 0)
 
@@ -746,6 +771,7 @@ extension ReaderWebtoonViewController {
         self.scrollView.contentOffset = self.collectionNode.contentOffset
         self.zoomView.adjustContentSize()
         CATransaction.commit()
+        endSectionUpdates()
     }
 
     /// Append the next chapter's pages
@@ -779,6 +805,7 @@ extension ReaderWebtoonViewController {
                 index: -1
             ), at: 0)
         }
+        sectionUpdates += 1
         chapters.append(nextChapter)
         pages.append(chapterPages)
 
@@ -806,6 +833,7 @@ extension ReaderWebtoonViewController {
         scrollView.contentOffset = self.collectionNode.contentOffset
         zoomView.adjustContentSize()
         CATransaction.commit()
+        endSectionUpdates()
     }
 
     /// Switch current chapter to previous
@@ -939,6 +967,8 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
     func setChapter(_ chapter: AidokuRunner.Chapter, startPage: Int) {
         self.chapter = chapter
         updateDoubleTapZoomSetting()
+        // the pages of the last chapter stay on screen until the new ones are loaded
+        sectionUpdates += 1
         chapters = [chapter]
 
         Task {
@@ -947,6 +977,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
             if viewModel.pages.isEmpty {
                 pages = []
                 await collectionNode.reloadData()
+                sectionUpdates -= 1
                 return
             }
             let sourceId = viewModel.source?.key ?? viewModel.manga.sourceKey
@@ -983,6 +1014,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
                 animated: false
             )
             scrollView.contentOffset = collectionNode.contentOffset
+            endSectionUpdates()
         }
     }
 }

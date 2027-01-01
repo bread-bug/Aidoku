@@ -1075,7 +1075,8 @@ extension ReaderViewController: @MainActor ReaderHoldingDelegate {
     }
 
     private func setCurrentPages(_ pages: ClosedRange<Int>, position: Double? = nil) {
-        guard let totalPages = toolbarView.totalPages else { return }
+        // without pages (still loading, or failed to) there is no last page to reach
+        guard let totalPages = toolbarView.totalPages, totalPages > 0 else { return }
 
         updateDescriptionButton(pages: pages)
         updateAutoScrollButton()
