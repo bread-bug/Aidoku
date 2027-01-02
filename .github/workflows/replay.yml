@@ -2,7 +2,7 @@ name: replay
 on: { push: { branches: ["probe/**"] } }
 jobs:
   replay:
-    strategy: { fail-fast: false, matrix: { ref: [a022832f, 44488fea], device: [iPhone] } }
+    strategy: { fail-fast: false, matrix: { ref: [a022832f, 263821b3], device: [iPhone] } }
     runs-on: xcode-27
     timeout-minutes: 75
     steps:

@@ -20,6 +20,8 @@ ed(r+'Features/Reader/Readers/Webtoon/ReaderWebtoonPageNode.swift',
 ed(r+'Features/Reader/Readers/Paged/ReaderPageViewController.swift',
 ('            let result = await pageView.setPage(page, sourceId: sourceId, skipProcessing: skipProcessing)\n','            await ProbeLog.slow()\n            let result = await pageView.setPage(page, sourceId: sourceId, skipProcessing: skipProcessing)\n'),
 )
+for v in ['Webtoon/ReaderWebtoonViewController.swift','Paged/ReaderPagedViewController.swift']:
+    ed(r+'Features/Reader/Readers/'+v,('    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {\n','    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {\n        ProbeLog.add("TURN to \\(Int(size.width))x\\(Int(size.height)) state=\\(view.window?.windowScene?.activationState.rawValue ?? -9)")\n'))
 open(p,'a').write('''
 @MainActor
 enum ProbeLog {
