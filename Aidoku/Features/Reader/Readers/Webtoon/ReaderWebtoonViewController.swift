@@ -51,6 +51,8 @@ class ReaderWebtoonViewController: ZoomableCollectionViewController {
     private var needsInfoRefresh = false
     // How many size transitions haven't completed yet, so overlapping ones share the first anchor
     private var pendingSizeTransitions = 0
+    // How many changes to `chapters` the collection hasn't caught up with yet
+    private var pendingSectionUpdates = 0
     private(set) var isContentScrolling = false {
         didSet {
             guard isContentScrolling != oldValue else { return }
@@ -378,6 +380,9 @@ extension ReaderWebtoonViewController {
         // ignore if page slider is being used
         guard !isSliding && !isZooming else { return }
 
+        // ignore if the layout is moving, not the reader
+        guard pendingSizeTransitions == 0 && pendingSectionUpdates == 0 && !isInBackground else { return }
+
         guard
             let chapter = chapter,
             let chapterIndex = chapters.firstIndex(of: chapter)
@@ -450,13 +455,14 @@ extension ReaderWebtoonViewController {
             // to have asked for a target offset (it may not, or may ask before the size settles)
             collectionNode.view.layoutIfNeeded()
             let offset = layout?.preservedContentOffset() ?? collectionNode.contentOffset
+            zoomView.adjustContentSize()
+            scrollView.contentOffset = offset
+            collectionNode.contentOffset = offset
+            // positions only count again once the anchor is back in place
             pendingSizeTransitions -= 1
             if pendingSizeTransitions == 0 {
                 layout?.clearPreservedPosition()
             }
-            zoomView.adjustContentSize()
-            scrollView.contentOffset = offset
-            collectionNode.contentOffset = offset
         }
     }
 }
@@ -724,6 +730,8 @@ extension ReaderWebtoonViewController {
                 index: -2
             ))
         }
+        pendingSectionUpdates += 1
+        defer { pendingSectionUpdates -= 1 }
         chapters.insert(prevChapter, at: 0)
         pages.insert(chapterPages, at: 0)
 
@@ -787,6 +795,8 @@ extension ReaderWebtoonViewController {
                 index: -1
             ), at: 0)
         }
+        pendingSectionUpdates += 1
+        defer { pendingSectionUpdates -= 1 }
         chapters.append(nextChapter)
         pages.append(chapterPages)
 
@@ -947,6 +957,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
     func setChapter(_ chapter: AidokuRunner.Chapter, startPage: Int) {
         self.chapter = chapter
         updateDoubleTapZoomSetting()
+        pendingSectionUpdates += 1
         chapters = [chapter]
 
         Task {
@@ -955,6 +966,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
             if viewModel.pages.isEmpty {
                 pages = []
                 await collectionNode.reloadData()
+                pendingSectionUpdates -= 1
                 return
             }
             let sourceId = viewModel.source?.key ?? viewModel.manga.sourceKey
@@ -982,6 +994,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
             }
 
             await collectionNode.reloadData()
+            pendingSectionUpdates -= 1
             zoomView.adjustContentSize()
 
             // scroll to first page

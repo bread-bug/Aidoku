@@ -164,6 +164,15 @@ class ReaderPagedViewController: BaseObservingViewController {
             self.refreshChapter(startPage: self.currentPage)
         }
 
+        // catch up if the device was turned while the app was in the background
+        addObserver(forName: UIScene.didActivateNotification) { [weak self] _ in
+            guard let self, usesAutoPageLayout, chapter != nil else { return }
+            let isLandscape = view.bounds.width > view.bounds.height
+            guard usesDoublePages != isLandscape else { return }
+            usesDoublePages = isLandscape
+            refreshChapter(startPage: currentPage)
+        }
+
         addObserver(forName: .readerShowingBars) { [weak self] _ in
             self?.setLiveTextButtonHidden(false)
         }
@@ -200,7 +209,7 @@ class ReaderPagedViewController: BaseObservingViewController {
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        if usesAutoPageLayout {
+        if usesAutoPageLayout && !isInBackground {
             usesDoublePages = size.width > size.height
             refreshChapter(startPage: currentPage)
         }

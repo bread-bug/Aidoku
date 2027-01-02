@@ -50,4 +50,7 @@ extension UIHostingController: AnyUIHostingViewController {}
 extension UIViewController {
     /// Checks if this UIViewController is wrapped inside of SwiftUI. Must be used after viewDidLoad
     var isWrapped: Bool { parent is AnyUIHostingViewController }
+
+    /// In the background the system still turns views sideways and back, for its app switcher snapshots.
+    var isInBackground: Bool { view.window?.windowScene?.activationState == .background }
 }
