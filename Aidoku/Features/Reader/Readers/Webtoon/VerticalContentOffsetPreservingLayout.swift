@@ -33,7 +33,7 @@ class VerticalContentOffsetPreservingLayout: UICollectionViewFlowLayout {
     private var currentAttributes: [IndexPath: UICollectionViewLayoutAttributes] = [:]
     private var itemIdentifiers: [IndexPath: AnyHashable] = [:]
 
-    private struct ViewportAnchor {
+    struct ViewportAnchor {
         let indexPath: IndexPath
         // the anchored node, so the anchor follows its page if sections change above it
         let identifier: AnyHashable?
@@ -43,7 +43,13 @@ class VerticalContentOffsetPreservingLayout: UICollectionViewFlowLayout {
     private var preservedViewportAnchor: ViewportAnchor?
 
     func preserveVisiblePosition() {
-        guard let collectionView else { return }
+        guard collectionView != nil else { return }
+        preservedViewportAnchor = visibleAnchor()
+    }
+
+    /// The page at the center of the screen, and how far into it the center is.
+    func visibleAnchor() -> ViewportAnchor? {
+        guard let collectionView else { return nil }
 
         let bounds = collectionView.bounds
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
@@ -55,12 +61,9 @@ class VerticalContentOffsetPreservingLayout: UICollectionViewFlowLayout {
                     let second = max($1.frame.minY - center.y, center.y - $1.frame.maxY, 0)
                     return first < second
                 })
-        else {
-            preservedViewportAnchor = nil
-            return
-        }
+        else { return nil }
 
-        preservedViewportAnchor = ViewportAnchor(
+        return ViewportAnchor(
             indexPath: attributes.indexPath,
             identifier: itemIdentifiers[attributes.indexPath],
             position: CGPoint(
@@ -214,7 +217,12 @@ class VerticalContentOffsetPreservingLayout: UICollectionViewFlowLayout {
 
     /// The content offset that puts the preserved anchor back at the center of the current bounds.
     func preservedContentOffset() -> CGPoint? {
-        guard let collectionView, let anchor = preservedViewportAnchor else { return nil }
+        preservedViewportAnchor.flatMap { contentOffset(for: $0) }
+    }
+
+    /// The content offset that puts an anchor back at the center of the current bounds.
+    func contentOffset(for anchor: ViewportAnchor) -> CGPoint? {
+        guard let collectionView else { return nil }
 
         let indexPath = if let identifier = anchor.identifier {
             itemIdentifiers.first(where: { $0.value == identifier })?.key

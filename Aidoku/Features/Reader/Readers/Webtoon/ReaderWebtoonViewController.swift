@@ -38,6 +38,14 @@ class ReaderWebtoonViewController: ZoomableCollectionViewController {
     private var sectionUpdates = 0
     // Indicates if an infinite load check was skipped because of that
     private var skippedInfiniteLoadCheck = false
+    // The place on screen when the app went to the background. The layout can move on its own while the app is
+    // away (the system lays it out for its snapshots), so until the user scrolls again this is where we are.
+    private var heldPosition: VerticalContentOffsetPreservingLayout.ViewportAnchor?
+    // The place on screen before a drag that began at the bottom edge, since that may be the swipe to leave the app
+    private var edgeDragStart: VerticalContentOffsetPreservingLayout.ViewportAnchor?
+    private var edgeDragEnd: Task<Void, Never>?
+    // Indicates if the reader is being closed
+    private var isLeaving = false
 
     // The chapters currently shown in the reader view
     private var chapters: [AidokuRunner.Chapter] = []
@@ -178,12 +186,76 @@ class ReaderWebtoonViewController: ZoomableCollectionViewController {
             self?.setLiveTextButtonHidden(true)
         }
 
+        addObserver(forName: UIScene.willDeactivateNotification) { [weak self] notification in
+            guard let self, isOwnScene(notification), let edgeDragStart else { return }
+            // the drag was the swipe to leave the app, not scrolling
+            clearEdgeDrag()
+            if heldPosition == nil {
+                heldPosition = edgeDragStart
+            }
+        }
+        addObserver(forName: UIScene.didEnterBackgroundNotification) { [weak self] notification in
+            guard let self, isOwnScene(notification) else { return }
+            if heldPosition == nil {
+                heldPosition = (collectionNode.collectionViewLayout as? VerticalContentOffsetPreservingLayout)?.visibleAnchor()
+            }
+        }
+        for name in [UIScene.willEnterForegroundNotification, UIScene.didActivateNotification] {
+            addObserver(forName: name) { [weak self] notification in
+                guard let self, isOwnScene(notification) else { return }
+                restoreHeldPosition()
+            }
+        }
+
         addObserver(forName: UIApplication.didReceiveMemoryWarningNotification.rawValue) { _ in
             LogManager.logger.warn("Received memory warning in webtoon reader")
 
             // clear image memory cache
             ImagePipeline.shared.configuration.imageCache?.removeAll()
         }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        isLeaving = true
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard isLeaving else { return }
+        isLeaving = false
+        updateCurrentPosition()
+    }
+
+    private func isOwnScene(_ notification: Notification) -> Bool {
+        guard let scene = notification.object as? UIScene, let ownScene = view.window?.windowScene else { return true }
+        return scene === ownScene
+    }
+
+    /// Put the page that was on screen when the app was left back where it was
+    private func restoreHeldPosition() {
+        guard
+            let heldPosition,
+            let layout = collectionNode.collectionViewLayout as? VerticalContentOffsetPreservingLayout
+        else { return }
+        collectionNode.view.layoutIfNeeded()
+        zoomView.adjustContentSize()
+        guard let offset = layout.contentOffset(for: heldPosition) else { return }
+        scrollView.setContentOffset(offset, animated: false)
+        collectionNode.contentOffset = offset
+        isScrolling = false
+    }
+
+    /// The user is scrolling again, so what is on screen counts from here on
+    private func releaseHeldPosition() {
+        heldPosition = nil
+        clearEdgeDrag()
+    }
+
+    private func clearEdgeDrag() {
+        edgeDragEnd?.cancel()
+        edgeDragEnd = nil
+        edgeDragStart = nil
     }
 
     enum ScreenPosition {
@@ -334,6 +406,7 @@ extension ReaderWebtoonViewController {
         }
 
         restorePreloadRange()
+        releaseHeldPosition()
 
         let speed = max(UserDefaults.standard.integer(forKey: "Reader.autoScrollSpeed"), 1)
         let distance = CGFloat(speed * 100) * CGFloat(displayLink.timestamp - previousTimestamp)
@@ -368,6 +441,7 @@ extension ReaderWebtoonViewController {
 extension ReaderWebtoonViewController {
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         super.scrollViewWillBeginDragging(scrollView)
+        beginDrag()
         restorePreloadRange()
         pauseAutoScroll()
         setLiveTextButtonHidden(true)
@@ -387,6 +461,8 @@ extension ReaderWebtoonViewController {
     private func updateCurrentPosition() {
         // ignore if page slider is being used
         guard !isSliding && !isZooming && sectionUpdates == 0 else { return }
+        // ignore movement that isn't the user reading on
+        guard heldPosition == nil && edgeDragStart == nil && pendingSizeTransitions == 0 && !isLeaving else { return }
 
         guard
             let chapter = chapter,
@@ -467,6 +543,41 @@ extension ReaderWebtoonViewController {
             zoomView.adjustContentSize()
             scrollView.contentOffset = offset
             collectionNode.contentOffset = offset
+            if pendingSizeTransitions == 0 {
+                updateCurrentPosition()
+            }
+        }
+    }
+
+    private func beginDrag() {
+        // a second drag before the first one settled means the app wasn't left
+        let previousStart = edgeDragStart
+        let pan = scrollView.panGestureRecognizer
+        let startY = pan.location(in: view).y - pan.translation(in: view).y
+        let edge = max(view.safeAreaInsets.bottom, 24)
+        guard startY >= view.bounds.height - edge else {
+            releaseHeldPosition()
+            return
+        }
+        // keep a held position, this may be the app being left again
+        let layout = collectionNode.collectionViewLayout as? VerticalContentOffsetPreservingLayout
+        let start = heldPosition ?? previousStart ?? layout?.visibleAnchor()
+        releaseHeldPosition()
+        edgeDragStart = start
+    }
+
+    /// Count a drag from the bottom edge as scrolling if the app is still active shortly after it
+    private func endEdgeDrag() {
+        guard edgeDragStart != nil else { return }
+        edgeDragEnd?.cancel()
+        edgeDragEnd = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, let self else { return }
+            clearEdgeDrag()
+            updateCurrentPosition()
+            if infinite && !isScrolling {
+                checkInfiniteLoad()
+            }
         }
     }
 }
@@ -622,6 +733,7 @@ extension ReaderWebtoonViewController {
 
     // check for infinite load when deceleration stops
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        endEdgeDrag()
         if UserDefaults.standard.bool(forKey: "Reader.hideBarsOnSwipe") {
             delegate?.hideBars()
         }
@@ -900,6 +1012,7 @@ extension ReaderWebtoonViewController {
 // MARK: - Reader Delegate
 extension ReaderWebtoonViewController: ReaderReaderDelegate {
     func moveLeft() {
+        releaseHeldPosition()
         let offset = CGPoint(
             x: collectionNode.contentOffset.x,
             y: max(
@@ -914,6 +1027,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
     }
 
     func moveRight() {
+        releaseHeldPosition()
         let offset = CGPoint(
             x: collectionNode.contentOffset.x,
             y: min(
@@ -928,6 +1042,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
     }
 
     func sliderMoved(value: CGFloat) {
+        releaseHeldPosition()
         isSliding = true
 
         // get slider area
@@ -973,6 +1088,7 @@ extension ReaderWebtoonViewController: ReaderReaderDelegate {
     }
 
     func setChapter(_ chapter: AidokuRunner.Chapter, startPage: Int) {
+        releaseHeldPosition()
         self.chapter = chapter
         updateDoubleTapZoomSetting()
         // the pages of the last chapter stay on screen until the new ones are loaded
