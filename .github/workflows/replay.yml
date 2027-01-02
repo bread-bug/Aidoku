@@ -2,7 +2,7 @@ name: replay
 on: { push: { branches: ["probe/**"] } }
 jobs:
   replay:
-    strategy: { fail-fast: false, matrix: { ref: [a022832f, 44488fea], device: [iPhone, iPad] } }
+    strategy: { fail-fast: false, matrix: { ref: [a022832f, 44488fea], device: [iPhone] } }
     runs-on: xcode-27
     timeout-minutes: 75
     steps:
@@ -21,7 +21,7 @@ jobs:
           D=$(xcrun simctl get_app_container $U "$ID" data)/Documents; mkdir -p "$D"; cp -R probe/Local "$D/"
           sed -i '' "s/app.aidoku.Aidoku\"/$ID\"/" probe/UITests/Replay.swift
           cd probe && xcodegen generate && xcodebuild test -project Replay.xcodeproj -scheme Replay -destination "id=$U" -resultBundlePath ../replay.xcresult > ../replay.log 2>&1 || true
-          cd ..; grep -E "REPLAY|error:|\*\* " replay.log | head; echo "on $(xcrun simctl list devices | grep $U)"; echo ----LOG; cat "$D/probe.log"
+          cd ..; grep -E "REPLAY|error:|\*\* " replay.log | head; echo "on $(xcrun simctl list devices | grep $U)"; grep -iE "crash|passed|failed" replay.log | cut -c1-160 | head -20; echo ----LOG; cat "$D/probe.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "replay-${{ matrix.ref }}-${{ matrix.device }}", path: replay.xcresult, if-no-files-found: ignore }
