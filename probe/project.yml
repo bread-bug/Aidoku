@@ -1,0 +1,8 @@
+name: Replay
+options: { bundleIdPrefix: app.probe, deploymentTarget: { iOS: "18.0" } }
+settings: { SWIFT_VERSION: "5.0", CODE_SIGNING_ALLOWED: "NO", GENERATE_INFOPLIST_FILE: "YES" }
+targets:
+  Host: { type: application, platform: iOS, sources: [Host] }
+  ReplayUITests: { type: bundle.ui-testing, platform: iOS, sources: [UITests], dependencies: [{ target: Host }] }
+schemes:
+  Replay: { build: { targets: { Host: all, ReplayUITests: [test] } }, test: { targets: [ReplayUITests] } }
