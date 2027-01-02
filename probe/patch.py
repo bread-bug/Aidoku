@@ -43,6 +43,12 @@ enum ProbeLog {
         nav.modalPresentationStyle = .fullScreen
         window.rootViewController?.present(nav, animated: true)
         add("OPEN")
+        Task {
+            while window.windowScene?.activationState != .background { try? await Task.sleep(nanoseconds: 50_000_000) }
+            while window.windowScene?.activationState != .foregroundActive { try? await Task.sleep(nanoseconds: 50_000_000) }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            reader.close()
+        }
     }
     static func dump(_ manga: AidokuRunner.Manga) async {
         let history = await CoreDataManager.shared.getReadingHistory(mangaId: manga.identifier)
