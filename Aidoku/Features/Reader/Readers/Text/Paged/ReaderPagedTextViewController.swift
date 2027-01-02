@@ -105,6 +105,9 @@ class ReaderPagedTextViewController: BaseObservingViewController {
             self?.updatePageLayout()
             self?.refreshPages()
         }
+        addObserver(forName: UIScene.didActivateNotification) { [weak self] _ in
+            self?.updateForCurrentSize()
+        }
 
         // Text reader settings
         let textSettingChanged: (Notification) -> Void = { [weak self] _ in
@@ -152,13 +155,29 @@ class ReaderPagedTextViewController: BaseObservingViewController {
         // Repaginate on any view size change (rotation, window resizing). Even a
         // sub-point mismatch between the paginated and displayed size makes the
         // text view wrap differently and drop the lines that no longer fit.
-        if !pages.isEmpty && lastPaginationSize != .zero && lastPaginationSize != view.bounds.size {
+        if !pages.isEmpty && lastPaginationSize != .zero && lastPaginationSize != view.bounds.size && !isInBackground {
             repaginate()
         }
     }
 
+    /// In the background the system only turns the view to take its pictures for the app switcher
+    private var isInBackground: Bool {
+        view.window?.windowScene?.activationState == .background
+    }
+
+    /// Catch up with a size that changed while the app was in the background
+    private func updateForCurrentSize() {
+        guard !pages.isEmpty, lastPaginationSize != .zero, lastPaginationSize != view.bounds.size else { return }
+        if usesAutoPageLayout {
+            usesDoublePages = view.bounds.width > view.bounds.height
+        }
+        repaginate()
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
+
+        guard !isInBackground else { return }
 
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in
             guard let self else { return }

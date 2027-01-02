@@ -835,6 +835,8 @@ extension ReaderTextViewController: ReaderReaderDelegate {
 extension ReaderTextViewController: UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !isSliding, !pendingScrollRestore, !isReportingProgress else { return }
+        // in the background the system only turns the view to take its pictures for the app switcher
+        guard scrollView.window?.windowScene?.activationState != .background else { return }
 
         // Detect if current chapter changed due to scrolling
         updateCurrentChapterFromScroll()
